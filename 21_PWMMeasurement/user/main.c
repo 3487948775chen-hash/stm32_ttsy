@@ -1,45 +1,73 @@
 #include "stm32f10x.h"
-#include "usart.h"	
+#include "usart.h"
 #include "delay.h"
-#include "math.h"
+#include "pwm_sample.h"
 
 void App_USART1_Init(void);
 void App_TIM3_Init(void);
 void App_TIM1_Init(void);
 
+static int wait_rise(uint32_t started)
+{
+    while (TIM_GetFlagStatus(TIM1, TIM_FLAG_CC1) == RESET) {
+        if (pwm_expired(started, (uint32_t)GetTick())) return 0;
+    }
+    return !pwm_expired(started, (uint32_t)GetTick());
+}
+
+static int capture(uint16_t *period, uint16_t *duty)
+{
+    uint16_t high, flags;
+    const uint16_t overruns = TIM_FLAG_CC1OF | TIM_FLAG_CC2OF;
+    uint32_t started = (uint32_t)GetTick();
+
+    /* Synchronize to a rising edge before accepting a pulse. */
+    TIM_ClearFlag(TIM1, TIM_FLAG_CC1);
+    if (!wait_rise(started)) return 0;
+    TIM_ClearFlag(TIM1, TIM_FLAG_CC1 | TIM_FLAG_CC2 | overruns);
+    if (!wait_rise(started)) return 0;
+    flags = TIM1->SR;
+    *period = TIM_GetCapture1(TIM1);
+    high = TIM_GetCapture2(TIM1);
+    if (!(flags & TIM_FLAG_CC2) || ((flags | TIM1->SR) & overruns)
+        || (TIM1->SR & (TIM_FLAG_CC1 | TIM_FLAG_CC2))) return 0;
+    return pwm_duty(*period, high, duty);
+}
+
+/* Integer-only formatting keeps both Keil and GNU builds independent of
+   floating-point printf and host-side semihosting. */
+static void send_number(uint16_t value, unsigned digits)
+{
+    char buffer[5];
+    unsigned count = 0;
+    do {
+        buffer[count++] = (char)('0' + value % 10u);
+        value /= 10u;
+    } while (value || count < digits);
+    while (count) My_USART_SendChar(USART1, buffer[--count]);
+}
+
 int main(void)
 {
-	App_USART1_Init();
-	App_TIM3_Init();
-	App_TIM1_Init();
-	TIM_SetCompare1(TIM3,200);
-
-	//My_USART_SendString(USART1,"你好世界");
-
-	while(1)
-	{	
-		// #1.清除Trigger标志位
-		TIM_ClearFlag(TIM1,TIM_FLAG_Trigger);
-
-		// #2.等待Trigger标志位从0编程1
-		while(TIM_GetFlagStatus(TIM1,TIM_FLAG_Trigger) == RESET);
-
-		// #3.计算
-		uint16_t ccr1 = TIM_GetCapture1(TIM1);
-		uint16_t ccr2 = TIM_GetCapture2(TIM1);
-
-		float period = ccr1 * 1.0e-6f * 1.0e3f;
-		float duty = ((float)ccr2) / ccr1 *100.0f;
-
-		My_USART_Printf(USART1,"周期=%.3fms,占空比=%.2f%%\r\n",period,duty);
-		Delay(1000);
-
-
-/*		float t =GetTick() * 1.0e-3f;
-		float duty = 0.5*(sin(2*3.14*t) + 1);
-		uint16_t ccr1 = duty *999;
-*/
-	}
+    App_USART1_Init();
+    App_TIM3_Init();
+    App_TIM1_Init();
+    TIM_SetCompare1(TIM3, 200);
+    for (;;) {
+        uint16_t period, duty;
+        if (capture(&period, &duty)) {
+            My_USART_SendString(USART1, "period_us=");
+            send_number(period, 1);
+            My_USART_SendString(USART1, " duty=");
+            send_number(duty / 100u, 1);
+            My_USART_SendChar(USART1, '.');
+            send_number(duty % 100u, 2);
+            My_USART_SendString(USART1, "%\r\n");
+        } else {
+            My_USART_SendString(USART1, "invalid capture or timeout\r\n");
+        }
+        Delay(1000);
+    }
 }
 
 void App_USART1_Init(void)
@@ -79,7 +107,7 @@ void App_TIM3_Init(void)
 	RCC_APB1PeriphClockCmd(RCC_APB1Periph_TIM3,ENABLE);
 
 	// #1.2配置时基单元的参数
-	TIM_TimeBaseInitTypeDef TIM_TimeBaseInitStruct;
+	TIM_TimeBaseInitTypeDef TIM_TimeBaseInitStruct = {0};
 
 	TIM_TimeBaseInitStruct.TIM_CounterMode = TIM_CounterMode_Up;
 	TIM_TimeBaseInitStruct.TIM_Period = 999;
@@ -104,7 +132,7 @@ void App_TIM3_Init(void)
 	GPIO_Init(GPIOA,&GPIO_InitStruct);
 
 	// #2.2配置OC1的参数
-	TIM_OCInitTypeDef TIM_OCInitStruct;
+	TIM_OCInitTypeDef TIM_OCInitStruct = {0};
 
 	TIM_OCInitStruct.TIM_OCMode = TIM_OCMode_PWM1;
 	TIM_OCInitStruct.TIM_OCPolarity = TIM_OCPolarity_High;
@@ -113,11 +141,7 @@ void App_TIM3_Init(void)
 
 	TIM_OC1Init(TIM3,&TIM_OCInitStruct);
 
-	// #2.3使能MOE
-	TIM_CtrlPWMOutputs(TIM3,ENABLE);
-
-	// #2.4 使能CCRx的预加载
-	TIM_CCPreloadControl(TIM3,ENABLE);
+	TIM_OC1PreloadConfig(TIM3, TIM_OCPreload_Enable);
 }
 
 void App_TIM1_Init(void)
