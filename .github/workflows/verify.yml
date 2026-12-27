@@ -1,0 +1,21 @@
+name: STM32 checks
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  host-and-arm:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the Cortex-M toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-arm-none-eabi libnewlib-arm-none-eabi
+      - name: Obtain CMSIS compiler adapter
+        run: |
+          mkdir -p build/cmsis
+          curl -fsSL --retry 3 https://raw.githubusercontent.com/ARM-software/CMSIS_5/5.9.0/CMSIS/Core/Include/cmsis_gcc.h -o build/cmsis/cmsis_gcc.h
+      - name: Check manifests, run native tests and link experiment 21
+        run: python3 tools/verify.py --cmsis build/cmsis

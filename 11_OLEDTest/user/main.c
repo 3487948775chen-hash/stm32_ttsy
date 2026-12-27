@@ -1,7 +1,6 @@
 #include "stm32f10x.h"
 #include "si2c.h"
 #include "oled.h"
-#include "msyh16.h"
 #include "delay.h"
 
 SI2C_TypeDef si2c;
@@ -154,7 +153,6 @@ int main(void)
 //	OLED_DrawString(&oled,"Hello World");
 
 //	// #2.你好世界
-//	OLED_SetFont(&oled,&msyh16);
 
 //	uint16_t x = (OLED_GetScreenWidth(&oled)-OLED_GetStrWidth(&oled,"你好世界"))/2;
 //	OLED_SetCursor(&oled,x,28);

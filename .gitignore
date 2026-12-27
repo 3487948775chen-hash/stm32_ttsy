@@ -39,3 +39,11 @@
 # ==============================
 Thumbs.db
 Desktop.ini
+
+# Toolchain outputs and local IDE state
+/build/
+**/.vscode/
+*.uvguix.*
+*.uvoptx
+*.[tT][tT][fF]
+*.[tT][tT][cC]
